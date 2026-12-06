@@ -1,0 +1,194 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Monitor Ambiental ESP32</title>
+  <style>
+    :root {
+      --bg-grad-1: #f5f3ff; --bg-grad-2: #e9d5ff;
+      --card-bg: rgba(255, 255, 255, 0.90);
+      --lila-suave: #ddd6fe; --lila-medio: #a78bfa; --lila-intenso: #7c3aed;
+      --texto-oscuro: #2e1065; --texto-gris: #6b7280;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Segoe UI', system-ui, sans-serif; }
+    body {
+      min-height: 100vh; background: linear-gradient(135deg, var(--bg-grad-1) 0%, var(--bg-grad-2) 100%);
+      color: var(--texto-oscuro); display: flex; justify-content: center; align-items: center; padding: 20px;
+    }
+    .container {
+      width: 100%; max-width: 740px; background: var(--card-bg); backdrop-filter: blur(12px);
+      border: 1px solid rgba(255, 255, 255, 0.9); border-radius: 24px; padding: 30px;
+      box-shadow: 0 20px 40px rgba(124, 58, 237, 0.12);
+    }
+    header {
+      display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap;
+      gap: 12px; margin-bottom: 24px; padding-bottom: 16px; border-bottom: 1px solid var(--lila-suave);
+    }
+    .title-group h1 { font-size: 1.45rem; font-weight: 700; }
+    .title-group p { font-size: 0.86rem; color: var(--texto-gris); margin-top: 2px; }
+    .status-badge {
+      display: inline-flex; align-items: center; gap: 8px; background: #f3e8ff;
+      color: var(--lila-intenso); padding: 6px 14px; border-radius: 999px;
+      font-size: 0.82rem; font-weight: 600; border: 1px solid var(--lila-suave);
+    }
+    .dot { width: 8px; height: 8px; background: var(--lila-intenso); border-radius: 50%; animation: pulse 2s infinite; }
+    @keyframes pulse {
+      0% { transform: scale(0.95); box-shadow: 0 0 0 0 rgba(124, 58, 237, 0.6); }
+      70% { transform: scale(1); box-shadow: 0 0 0 7px rgba(124, 58, 237, 0); }
+      100% { transform: scale(0.95); box-shadow: 0 0 0 0 rgba(124, 58, 237, 0); }
+    }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 18px; margin-bottom: 18px; }
+    .card { background: #ffffff; border: 1px solid var(--lila-suave); border-radius: 18px; padding: 22px; }
+    .card-header {
+      display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;
+      color: var(--texto-gris); font-size: 0.86rem; font-weight: 600; text-transform: uppercase;
+    }
+    .icon-box {
+      width: 34px; height: 34px; border-radius: 10px; background: #f3e8ff;
+      color: var(--lila-intenso); display: flex; align-items: center; justify-content: center;
+    }
+    .value { font-size: 2.5rem; font-weight: 800; line-height: 1.1; margin-bottom: 12px; }
+    .unit { font-size: 1.15rem; font-weight: 600; color: var(--lila-medio); }
+    .progress-bg { width: 100%; height: 8px; background: #f3e8ff; border-radius: 999px; overflow: hidden; }
+    .progress-fill {
+      height: 100%; width: 0%; background: linear-gradient(90deg, var(--lila-medio), var(--lila-intenso));
+      border-radius: 999px; transition: width 0.6s ease;
+    }
+    .chart-card { background: #ffffff; border: 1px solid var(--lila-suave); border-radius: 18px; padding: 20px 22px; margin-bottom: 18px; }
+    .chart-header { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; margin-bottom: 14px; }
+    .chart-title { font-size: 0.9rem; font-weight: 700; }
+    .legend { display: flex; gap: 16px; font-size: 0.8rem; color: var(--texto-gris); font-weight: 600; }
+    .legend-item { display: flex; align-items: center; gap: 6px; }
+    .line-sample-t { width: 16px; height: 3px; background: var(--lila-intenso); border-radius: 2px; }
+    .line-sample-h { width: 16px; height: 0; border-top: 3px dashed var(--lila-medio); }
+    .chart-wrapper { width: 100%; height: 150px; }
+    svg { width: 100%; height: 100%; overflow: visible; }
+    .chart-labels { display: flex; justify-content: space-between; font-size: 0.75rem; color: var(--texto-gris); margin-top: 6px; }
+    .extra-bar {
+      background: #faf5ff; border: 1px solid var(--lila-suave); border-radius: 16px;
+      padding: 14px 20px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px;
+    }
+    .extra-item { font-size: 0.9rem; color: var(--texto-gris); }
+    .extra-item strong { color: var(--texto-oscuro); }
+    .comfort-pill { background: #ede9fe; color: #5b21b6; padding: 5px 12px; border-radius: 8px; font-size: 0.84rem; font-weight: 600; }
+    .alert-pill { background: #fae8ff; color: #86198f; border: 1px solid #f0abfc; }
+    footer { margin-top: 18px; text-align: center; font-size: 0.78rem; color: var(--texto-gris); }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div class="title-group">
+        <h1>Estación Ambiental DHT11</h1>
+        <p>Panel en la Nube (24/7) &bull; Conectado a Google Sheets</p>
+      </div>
+      <div class="status-badge"><span class="dot"></span><span id="estado-red">Sincronizado</span></div>
+    </header>
+    <div class="grid">
+      <div class="card">
+        <div class="card-header"><span>Temperatura</span><div class="icon-box">&#127777;</div></div>
+        <div class="value"><span id="temp">--</span> <span class="unit">&deg;C</span></div>
+        <div class="progress-bg"><div class="progress-fill" id="bar-temp"></div></div>
+      </div>
+      <div class="card">
+        <div class="card-header"><span>Humedad Relativa</span><div class="icon-box">&#128167;</div></div>
+        <div class="value"><span id="hum">--</span> <span class="unit">%</span></div>
+        <div class="progress-bg"><div class="progress-fill" id="bar-hum"></div></div>
+      </div>
+    </div>
+    <div class="chart-card">
+      <div class="chart-header">
+        <span class="chart-title">Historial en Google Sheets (Últimos 30 registros)</span>
+        <div class="legend">
+          <div class="legend-item"><span class="line-sample-t"></span> Temp (&deg;C)</div>
+          <div class="legend-item"><span class="line-sample-h"></span> Humedad (%)</div>
+        </div>
+      </div>
+      <div class="chart-wrapper">
+        <svg viewBox="0 0 600 140" preserveAspectRatio="none">
+          <defs>
+            <linearGradient id="gradLila" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stop-color="#7c3aed" stop-opacity="0.25"/>
+              <stop offset="100%" stop-color="#7c3aed" stop-opacity="0.0"/>
+            </linearGradient>
+          </defs>
+          <line x1="0" y1="20" x2="600" y2="20" stroke="#f3e8ff" stroke-width="1"/>
+          <line x1="0" y1="70" x2="600" y2="70" stroke="#f3e8ff" stroke-width="1"/>
+          <line x1="0" y1="120" x2="600" y2="120" stroke="#f3e8ff" stroke-width="1"/>
+          <polygon id="area-temp" fill="url(#gradLila)" points=""/>
+          <polyline id="linea-hum" fill="none" stroke="#a78bfa" stroke-width="2.5" stroke-dasharray="6,4" stroke-linecap="round" stroke-linejoin="round" points=""/>
+          <polyline id="linea-temp" fill="none" stroke="#7c3aed" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" points=""/>
+        </svg>
+      </div>
+      <div class="chart-labels">
+        <span id="lbl-inicio">Cargando historial...</span>
+        <span id="lbl-rango">Rango Temp: --</span>
+        <span id="lbl-fin">Último registro</span>
+      </div>
+    </div>
+    <div class="extra-bar">
+      <div class="extra-item">Sensación térmica: <strong><span id="hi">--</span> &deg;C</strong></div>
+      <div class="comfort-pill" id="confort">Consultando nube...</div>
+    </div>
+    <footer>Disponible 24/7 sin depender de conexión directa al ESP32 &bull; Último registro: <span id="hora">--:--:--</span></footer>
+  </div>
+
+  <script>
+    // PEGA AQUÍ TU URL DE GOOGLE APPS SCRIPT (termina en /exec)
+    const URL_SCRIPT = "https://script.google.com/macros/s/AKfycbwbLGWxMONCvCzXTub082gt_VPA8n_dhfFxcQ-Wwc6NInsNqXAs31gl1U81e0Iv7l32/exec";
+
+    function dibujarGrafica(historial) {
+      if (historial.length < 2) return;
+      const ancho = 600, alto = 140, margenY = 16, altoUtil = alto - margenY * 2;
+      const temps = historial.map(d => d.temperatura);
+      let minT = Math.min(...temps) - 1, maxT = Math.max(...temps) + 1;
+      if (maxT - minT < 3) { maxT += 1.5; minT -= 1.5; }
+
+      const puntosT = [], puntosH = [];
+      historial.forEach((item, i) => {
+        const x = (i / (historial.length - 1)) * ancho;
+        const yT = alto - margenY - (((item.temperatura - minT) / (maxT - minT)) * altoUtil);
+        puntosT.push(`${x.toFixed(1)},${yT.toFixed(1)}`);
+        const yH = alto - margenY - ((item.humedad / 100) * altoUtil);
+        puntosH.push(`${x.toFixed(1)},${yH.toFixed(1)}`);
+      });
+
+      const strPuntosT = puntosT.join(' ');
+      document.getElementById('linea-temp').setAttribute('points', strPuntosT);
+      document.getElementById('linea-hum').setAttribute('points', puntosH.join(' '));
+      document.getElementById('area-temp').setAttribute('points', `0,${alto} ${strPuntosT} ${ancho},${alto}`);
+      document.getElementById('lbl-inicio').textContent = historial[0].fecha;
+      document.getElementById('lbl-rango').textContent = `Rango Temp: ${Math.min(...temps).toFixed(1)}°C – ${Math.max(...temps).toFixed(1)}°C`;
+    }
+
+    async function cargarDesdeSheets() {
+      try {
+        const res = await fetch(URL_SCRIPT + "?accion=leer");
+        const data = await res.json();
+        if (data.historial && data.historial.length > 0) {
+          const ultimo = data.historial[data.historial.length - 1];
+          document.getElementById('temp').textContent = ultimo.temperatura.toFixed(1);
+          document.getElementById('hum').textContent = ultimo.humedad.toFixed(1);
+          document.getElementById('hi').textContent = ultimo.sensacion.toFixed(1);
+          document.getElementById('bar-temp').style.width = Math.min(Math.max((ultimo.temperatura / 50) * 100, 0), 100) + '%';
+          document.getElementById('bar-hum').style.width = Math.min(Math.max(ultimo.humedad, 0), 100) + '%';
+          document.getElementById('hora').textContent = ultimo.fecha;
+
+          const pill = document.getElementById('confort');
+          pill.textContent = ultimo.estado;
+          if (ultimo.temperatura > 30 || ultimo.temperatura < 12) pill.classList.add('alert-pill');
+          else pill.classList.remove('alert-pill');
+
+          dibujarGrafica(data.historial);
+        }
+      } catch (e) {
+        document.getElementById('estado-red').textContent = "Error de red";
+      }
+    }
+
+    cargarDesdeSheets();
+    setInterval(cargarDesdeSheets, 15000); // Actualiza cada 15 segundos
+  </script>
+</body>
+</html>
